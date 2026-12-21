@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <title>Андертэил файтинги</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #121212; color: #e0e0e0; margin: 0; padding: 0; }
+    header { padding: 40px 20px; text-align: center; border-bottom: 1px solid #333; }
+    h1 { color: #ff5252; margin: 0 0 10px; }
+    .games { display: flex; flex-wrap: wrap; gap: 24px; padding: 24px; }
+    .card {
+      background: #1e1e1e; padding: 18px; border-radius: 10px; width: 280px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    }
+    .card img { width: 100%; border-radius: 8px; object-fit: cover; display: block; margin-bottom: 12px; }
+    .btn {
+      display: inline-block; background: #ff5252; color: white; padding: 10px 16px;
+      text-decoration: none; border-radius: 6px; font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🎮 Мои игры</h1>
+    <img> fighting-v03.jpg
+    <p>Фанатские проекты, файтинги и альтернативные вселенные</p>
+  </header>
+
+  <div class="games">
+    <div class="card">
+      <img src="screenshots/fighting-v03.jpg" alt="Скриншот файтинга" />
+       <a class="btn" href="https://github.com /marusya-kanaw-ai/ my-games-site/releases/download/v1.0/fighting-v1.zip" target="_blank">Скачать (Windows)</a>
+    </div>
+
+    <!-- Копируй блок .card для каждой игры и меняй текст/картинки/ссылку -->
+  </div>
+</body>
+</html>
