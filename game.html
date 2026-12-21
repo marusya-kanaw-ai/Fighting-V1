@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Fighting V1 — Мини-файтинг</title>
+    <style>
+        body {
+            background: #000;
+            color: #fff;
+            font-family: "Courier New", monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+        h1 { font-size: 24px; letter-spacing: 2px; }
+        canvas {
+            border: 3px solid #fff;
+            background: #000;
+        }
+        #info {
+            margin-top: 12px;
+            font-size: 14px;
+            color: #ff9999;
+        }
+    </style>
+</head>
+<body>
+    <h1>⚔️ FIGHTING V1 ⚔️</h1>
+    <canvas id="game" width="640" height="400"></canvas>
+    <div id="info">
+        Игрок 1 (♥): A/D — движение, W — прыжок, F — удар<br>
+        Игрок 2 (♠): ←/→ — движение, ↑ — прыжок, / — удар
+    </div>
+
+    <script>
+        const canvas = document.getElementById("game");
+        const ctx = canvas.getContext("2d");
+
+        const W = 640, H = 400, GROUND = 340;
+
+        function makeFighter(x, facing, color, symbol, keys) {
+            return {
+                x: x, y: GROUND, vx: 0, vy: 0, w: 40, h: 60,
+                hp: 100, facing: facing, color: color, symbol: symbol,
+                keys: keys, attackTimer: 0, hitDone: false, cooldown: 0
+            };
+        }
+
+        let p1 = makeFighter(120, 1, "#ff3333", "♥", { left: "KeyA", right: "KeyD", jump: "KeyW", attack: "KeyF" });
+        let p2 = makeFighter(480, -1, "#33aaff", "♠", { left: "ArrowLeft", right: "ArrowRight", jump: "ArrowUp", attack: "Slash" });
+
+        let keysDown = {};
+        let gameState = "fight"; // fight | over
+        let winner = null;
+
+        document.addEventListener("keydown", e => {
+            keysDown[e.code] = true;
+            if (e.code === "Slash") keysDown["Slash"] = true;
+            if (e.code.startsWith("Arrow")) e.preventDefault();
+        });
+        document.addEventListener("keyup", e => { keysDown[e.code] = false; });
+
+        function gravity(f) {
+            f.vy += 0.5;
+            f.y += f.vy;
+            if (f.y >= GROUND) { f.y = GROUND; f.vy = 0; }
+        }
+
+        function update(f, other) {
+            if (gameState !== "fight") return;
+            const sp = 4;
+            if (keysDown[f.keys.left])  { f.x -= sp; f.facing = -1; }
+            if (keysDown[f.keys.right]) { f.x += sp; f.facing = 1; }
+            if (keysDown[f.keys.jump] && f.y === GROUND) f.vy = -12;
+            gravity(f);
+
+            f.x = Math.max(10, Math.min(W - f.w - 10, f.x));
+
+            if (f.cooldown > 0) f.cooldown--;
+            if (f.attackTimer > 0) f.attackTimer--;
+
+            // Атака
+            if (keysDown[f.keys.attack] && f.cooldown === 0 && f.attackTimer === 0) {
+                f.attackTimer = 15;
+                f.cooldown = 45;
+                f.hitDone = false;
+            }
+
+            // Попадание
+            if (f.attackTimer > 8 && !f.hitDone) {
+                const reach = 55;
+                const fx = f.facing === 1 ? f.x + f.w : f.x - reach;
+                const ox = other.x;
+                if (fx < ox + other.w && fx + reach > ox &&
+                    Math.abs((f.y + f.h) - (other.y + other.h)) < 70) {
+                    other.hp -= 10;
+                    other.x += f.facing * 25;
+                    f.hitDone = true;
+                    if (other.hp <= 0) {
+                        other.hp = 0;
+                        gameState = "over";
+                        winner = f;
+                    }
+                }
+            }
+        }
+
+        function drawFighter(f) {
+            // Тело
+            ctx.fillStyle = f.color;
+            ctx.fillRect(f.x, f.y - f.h, f.w, f.h);
+            // Символ на теле
+            ctx.fillStyle = "#fff";
+            ctx.font = "24px Courier New";
+            ctx.fillText(f.symbol, f.x + 12, f.y - f.h + 34);
+            // Атака — полоса удара
+            if (f.attackTimer > 8) {
+                ctx.fillStyle = "#ffff00";
+                const sx = f.facing === 1 ? f.x + f.w : f.x - 55;
+                ctx.fillRect(sx, f.y - f.h, 55, 8);
+            }
+        }
+
+        function drawHPBar(f, label, x, fromRight) {
+            ctx.fillStyle = "#555";
+            ctx.fillRect(x, 20, 200, 20);
+            ctx.fillStyle = f.color;
+            const w = 200 * (f.hp / 100);
+            if (fromRight) ctx.fillRect(x + 200 - w, 20, w, 20);
+            else ctx.fillRect(x, 20, w, 20);
+            ctx.strokeStyle = "#fff";
+            ctx.strokeRect(x, 20, 200, 20);
+            ctx.fillStyle = "#fff";
+            ctx.font = "14px Courier New";
+            ctx.fillText(label + " " + Math.max(0, f.hp) + " HP", x + 10, 35);
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, W, H);
+            // Пол
+            ctx.fillStyle = "#222";
+            ctx.fillRect(0, GROUND, W, H - GROUND);
+
+            drawHPBar(p1, "Игрок 1", 30, false);
+            drawHPBar(p2, "Игрок 2", W - 230, true);
+
+            drawFighter(p1);
+            drawFighter(p2);
+
+            // Текст в стиле Undertale
+            ctx.fillStyle = "#fff";
+            ctx.font = "18px Courier New";
+            if (gameState === "fight") {
+                ctx.fillText("* Начался бой!", 20, 80);
+            } else {
+                ctx.font = "32px Courier New";
+                ctx.fillStyle = "#ff3333";
+                ctx.fillText("* GAME OVER", W / 2 - 90, 160);
+                ctx.font = "18px Courier New";
+                ctx.fillStyle = "#fff";
+                ctx.fillText("* Победил " + (winner === p1 ? "Игрок 1" : "Игрок 2") + "! Нажми R для новой битвы.", 130, 200);
+            }
+        }
+
+        function loop() {
+            update(p1, p2);
+            update(p2, p1);
+            // Рестарт
+            if (gameState === "over" && keysDown["KeyR"]) {
+                p1 = makeFighter(120, 1, "#ff3333", "♥", { left: "KeyA", right: "KeyD", jump: "KeyW", attack: "KeyF" });
+                p2 = makeFighter(480, -1, "#33aaff", "♠", { left: "ArrowLeft", right: "ArrowRight", jump: "ArrowUp", attack: "Slash" });
+                gameState = "fight";
+                winner = null;
+            }
+            draw();
+            requestAnimationFrame(loop);
+        }
+        loop();
+    </script>
+</body>
+</html>
