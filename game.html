@@ -1,184 +1,634 @@
 <!DOCTYPE html>
 <html>
 <head>
-    <meta charset="utf-8">
-    <title>Fighting V1 — Мини-файтинг</title>
-    <style>
-        body {
-            background: #000;
-            color: #fff;
-            font-family: "Courier New", monospace;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            min-height: 100vh;
-            margin: 0;
-        }
-        h1 { font-size: 24px; letter-spacing: 2px; }
-        canvas {
-            border: 3px solid #fff;
-            background: #000;
-        }
-        #info {
-            margin-top: 12px;
-            font-size: 14px;
-            color: #ff9999;
-        }
-    </style>
+<meta charset="utf-8">
+<title>Fighting V1 — Арена манекена</title>
+<style>
+body{background:#000;color:#fff;font-family:"Courier New",monospace;display:flex;flex-direction:column;align-items:center;margin:0;padding:10px;}
+h1{font-size:22px;letter-spacing:2px;}
+canvas{border:3px solid #fff;background:#000;width:100%;max-width:1400px;}
+#info{margin-top:10px;font-size:13px;color:#ffcc00;text-align:center;line-height:1.6;}
+#info b{color:#fff;}
+.blue{color:#4499ff;} .orange{color:#ff8800;}
+</style>
 </head>
 <body>
-    <h1>⚔️ FIGHTING V1 ⚔️</h1>
-    <canvas id="game" width="640" height="400"></canvas>
-    <div id="info">
-        Игрок 1 (♥): A/D — движение, W — прыжок, F — удар<br>
-        Игрок 2 (♠): ←/→ — движение, ↑ — прыжок, / — удар
-    </div>
+<h1>⚔️ FIGHTING V1 — АРЕНА МАНЕКЕНА ⚔️</h1>
+<canvas id="game" width="1920" height="600"></canvas>
+<div id="info">
+  <b>A/D</b> — идти | <b>W</b> — прыжок (держи дольше — выше) | <b>Q</b> — рывок | <b>R</b> — рестарт<br>
+  <b>F</b> — нож (замах сверху вниз) | <b>G</b> — снаряд | <b>H</b> — костяная волна | <b>J</b> — Гастер-бластер<br>
+  <b>K</b> — дождь костей | <b>L</b> — кости из-под земли | <b>M</b> — звёздопад | <b>N</b> — поток фаерболов<br>
+  <span class="blue">Синие кости</span> бьют, только если ДВИГАЕШЬСЯ — замри!<br>
+  <span class="orange">Оранжевые кости</span> бьют, только если СТОИШЬ — двигайся!
+</div>
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+const W=1920,H=600,GROUND=520;
+const ATK={KeyF:"slash",KeyG:"bullet",KeyH:"wave",KeyJ:"blaster",KeyK:"rain",KeyL:"spike",KeyM:"star",KeyN:"fire"};
+const CDT={slash:50,bullet:40,wave:90,blaster:260,rain:420,spike:150,star:300,fire:320};
 
-    <script>
-        const canvas = document.getElementById("game");
-        const ctx = canvas.getContext("2d");
+let p,dummy,bullets,ebullets,pbones,ebones,rains,blasters,spikes,espikes,stars,fires,efires,floaties;
+let kos,totalDmg,hits,taken,gameState,rainT,rainDmg,starT,starDmg,fireT,fireDmg,dfireT;
+let msg=null,msgT=0;
 
-        const W = 640, H = 400, GROUND = 340;
+function reset(){
+  p={x:300,y:GROUND,vy:0,facing:1,hp:100,inv:0,dash:null,dashCd:0,walk:0,
+     cds:{slash:0,bullet:0,wave:0,blaster:0,rain:0,spike:0,star:0,fire:0},
+     charge:null,slash:null,attackAnim:null};
+  dummy={x:1500,y:GROUND,w:44,h:64,hp:100,maxHp:100,facing:-1,
+     idle:0,meleeCd:60,rangeCd:120,waveCd:400,spikeCd:320,dfireCd:500,windup:0,flash:0,walk:0};
+  bullets=[];ebullets=[];pbones=[];ebones=[];rains=[];blasters=[];
+  spikes=[];espikes=[];stars=[];fires=[];efires=[];floaties=[];
+  kos=0;totalDmg=0;hits=0;taken=0;rainT=0;rainDmg=6;starT=0;starDmg=10;
+  fireT=0;fireDmg=8;dfireT=0;
+  gameState="fight";msg=null;msgT=0;
+}
+reset();
 
-        function makeFighter(x, facing, color, symbol, keys) {
-            return {
-                x: x, y: GROUND, vx: 0, vy: 0, w: 40, h: 60,
-                hp: 100, facing: facing, color: color, symbol: symbol,
-                keys: keys, attackTimer: 0, hitDone: false, cooldown: 0
-            };
+let keysDown={};
+document.addEventListener("keydown",e=>{
+  keysDown[e.code]=true;
+  if(e.code.startsWith("Arrow"))e.preventDefault();
+  if(ATK[e.code]&&!p.charge&&gameState==="fight"&&p.cds[ATK[e.code]]<=0){
+    p.charge={key:e.code,t:0};
+  }
+  if(e.code==="KeyQ"&&!p.dash&&p.dashCd<=0&&gameState==="fight"){
+    let dir=p.facing;
+    if(keysDown["KeyA"])dir=-1;
+    if(keysDown["KeyD"])dir=1;
+    p.dash={t:10,dir:dir};
+    p.dashCd=70;
+    p.inv=Math.max(p.inv,14);
+  }
+  if(e.code==="KeyR"&&gameState==="over")reset();
+});
+document.addEventListener("keyup",e=>{
+  keysDown[e.code]=false;
+  if(p.charge&&e.code===p.charge.key){
+    doAttack(ATK[p.charge.key],Math.min(p.charge.t/60,1));
+    p.charge=null;
+  }
+});
+
+function floaty(x,y,text,color){floaties.push({x:x,y:y,text:text,t:50,color:color});}
+
+function hitDummy(dmg,knock){
+  dummy.hp-=dmg;dummy.flash=8;dummy.idle=0;
+  dummy.x=Math.max(60,Math.min(W-110,dummy.x+knock));
+  totalDmg+=dmg;hits++;
+  floaty(dummy.x+10,dummy.y-dummy.h-10,"-"+dmg,"#ff5555");
+  if(dummy.hp<=0){
+    kos++;msg="* МАНЕКЕН РАЗБИТ! KO #"+kos+". Новый уже на месте.";msgT=120;
+    dummy.hp=dummy.maxHp;
+    dummy.x=Math.max(60,Math.min(W-110,p.x+500+Math.random()*400));
+  }
+}
+
+function hurtPlayer(dmg,knock){
+  if(p.inv>0||gameState!=="fight")return;
+  p.hp-=dmg;p.inv=60;taken+=dmg;
+  p.x=Math.max(10,Math.min(W-50,p.x+knock));
+  floaty(p.x+10,p.y-80,"-"+dmg,"#ff9900");
+  if(p.hp<=0){
+    p.hp=0;gameState="over";
+    msg="* МАНЕКЕН ПОБЕДИЛ! Нажми R, чтобы попробовать снова.";
+  }
+}
+
+function doAttack(type,c){
+  if(gameState!=="fight")return;
+  if(type==="slash"){
+    p.cds.slash=CDT.slash;
+    p.slash={t:14,reach:Math.round(60+90*c),dmg:Math.round(12+20*c),knock:Math.round(20+60*c),hit:false};
+    p.attackAnim={t:14,dur:14};
+  }
+  if(type==="bullet"){
+    p.cds.bullet=CDT.bullet;
+    bullets.push({x:p.facing===1?p.x+44:p.x-4,y:p.y-30,vx:p.facing*(6+9*c),
+      dmg:Math.round(8+14*c),big:c>0.5});
+  }
+  if(type==="wave"){
+    p.cds.wave=CDT.wave;
+    const seq=c>=0.5?[110,85,60,35,20]:[20,35,55,75,95];
+    const sp=(c>=0.5?10:7)*p.facing;
+    const x0=p.facing===1?p.x+50:p.x-50;
+    seq.forEach((h,i)=>pbones.push({x:x0+p.facing*i*45,vx:sp,h:h,dmg:10,hit:false,
+      color:i%2===0?"#4499ff":"#ff8800"}));
+  }
+  if(type==="blaster"){
+    p.cds.blaster=CDT.blaster;
+    blasters.push({x:p.facing===1?p.x-70:p.x+110,y:p.y-30,dir:p.facing,t:40,beam:0,dmg:30,hit:false});
+  }
+  if(type==="rain"){
+    p.cds.rain=CDT.rain;
+    rainT=Math.round(220+140*c);
+    rainDmg=Math.round(6+6*c);
+    floaty(dummy.x+20,dummy.y-dummy.h-30,"* ДОЖДЬ КОСТЕЙ!","#ffffff");
+  }
+  if(type==="spike"){
+    p.cds.spike=CDT.spike;
+    [-45,0,45].forEach(off=>{
+      const sx=Math.max(40,Math.min(W-40,dummy.x+dummy.w/2+off));
+      spikes.push({x:sx,warn:35,maxH:70,up:0,hold:20,
+        dmg:Math.round(7+8*c),hit:false});
+    });
+  }
+  if(type==="fire"){
+    p.cds.fire=CDT.fire;
+    fireT=Math.round(140+100*c);       // долго: поток летит 2-4 секунды
+    fireDmg=Math.round(6+6*c);
+    floaty(p.x+20,p.y-95,"* ПОТОК ФАЕРБОЛОВ!","#ff8800");
+  }
+  if(type==="star"){
+    p.cds.star=CDT.star;
+    starT=Math.round(200+120*c);
+    starDmg=Math.round(10+10*c);
+  }
+}
+
+function updatePlayer(){
+  if(gameState!=="fight")return;
+  if(p.inv>0)p.inv--;
+  if(p.dashCd>0)p.dashCd--;
+  let moving=false;
+  if(p.dash){
+    p.x+=p.dash.dir*14;
+    p.dash.t--;
+    if(p.dash.t<=0)p.dash=null;
+    moving=true;
+  }else{
+    if(keysDown["KeyA"]){p.x-=5;moving=true;}
+    if(keysDown["KeyD"]){p.x+=5;moving=true;}
+  }
+  if(moving&&p.y===GROUND)p.walk+=0.25;else if(p.y!==GROUND)p.walk+=0.15;
+  p.x=Math.max(10,Math.min(W-50,p.x));
+  if(keysDown["KeyW"]&&p.y===GROUND&&!p.dash)p.vy=-10;
+  if(p.vy<0&&keysDown["KeyW"])p.vy+=0.35;else p.vy+=0.85;
+  p.y+=p.vy;
+  if(p.y>=GROUND){p.y=GROUND;p.vy=0;}
+  p.facing=dummy.x>p.x?1:-1;
+  for(const k in p.cds)if(p.cds[k]>0)p.cds[k]--;
+  if(p.charge)p.charge.t++;
+  if(p.attackAnim){p.attackAnim.t--;if(p.attackAnim.t<=0)p.attackAnim=null;}
+  if(p.slash){
+    p.slash.t--;
+    if(p.slash.t>6&&!p.slash.hit){
+      const s=p.slash,fx=p.facing===1?p.x+40:p.x-s.reach;
+      if(fx<dummy.x+dummy.w&&fx+s.reach>dummy.x&&Math.abs((p.y+60)-(dummy.y+dummy.h))<90){
+        hitDummy(s.dmg,s.knock);p.slash.hit=true;
+      }
+    }
+    if(p.slash.t<=0)p.slash=null;
+  }
+}
+
+function updateDummy(){
+  if(gameState!=="fight")return;
+  if(dummy.flash>0)dummy.flash--;
+  dummy.idle++;
+  if(dummy.idle>150&&dummy.hp<dummy.maxHp){dummy.hp=Math.min(dummy.maxHp,dummy.hp+0.4);dummy.idle=60;}
+
+  const dx=p.x-dummy.x,dist=Math.abs(dx);
+  dummy.facing=dx>0?1:-1;
+
+  if(dummy.windup>0){
+    dummy.windup--;
+    dummy.attackAnim={t:dummy.windup,dur:45,windup:true};
+    if(dummy.windup===0&&dist<130&&Math.abs(p.y-dummy.y)<70){
+      hurtPlayer(8,dummy.facing*40);
+    }
+    return;
+  }
+  let moving=false;
+  if(dist>90){
+    dummy.x+=dummy.facing*1.8;
+    moving=true;
+  }else if(dummy.meleeCd<=0){
+    dummy.windup=45;
+    dummy.meleeCd=130;
+  }
+  if(moving)dummy.walk+=0.2;
+  dummy.x=Math.max(60,Math.min(W-110,dummy.x));
+  if(dummy.meleeCd>0)dummy.meleeCd--;
+
+  if(dummy.rangeCd>0)dummy.rangeCd--;
+  if(dist>260&&dummy.rangeCd<=0){
+    dummy.rangeCd=110;
+    ebullets.push({x:dummy.x+dummy.facing*20,y:GROUND-20,vx:dummy.facing*4.5,dmg:5});
+  }
+
+  if(dummy.waveCd>0)dummy.waveCd--;
+  if(dummy.waveCd<=0){
+    dummy.waveCd=420+Math.floor(Math.random()*180);
+    floaty(dummy.x+10,dummy.y-dummy.h-24,"* ВОЛНА КОСТЕЙ!","#ffffff");
+    [30,60,90,60,30].forEach((h,i)=>{
+      ebones.push({x:dummy.x+dummy.facing*(60+i*50),vx:dummy.facing*5,h:h,dmg:7,
+        color:i%2===0?"blue":"orange"});
+    });
+  }
+
+  if(dummy.spikeCd>0)dummy.spikeCd--;
+  if(dummy.spikeCd<=0&&dist>150){
+    dummy.spikeCd=380+Math.floor(Math.random()*120);
+    [-40,0,40].forEach(off=>{
+      const sx=Math.max(40,Math.min(W-40,p.x+20+off));
+      espikes.push({x:sx,warn:40,maxH:80,up:0,hold:15,dmg:5,hit:false});
+    });
+    floaty(p.x-10,p.y-90,"* КОСТИ ИЗ-ПОД ЗЕМЛИ!","#ff4444");
+  }
+
+  // Поток фаерболов от манекена: редкий, но много снарядов подряд
+  if(dfireT>0){
+    dfireT--;
+    if(dfireT%9===0){
+      efires.push({x:dummy.x+dummy.facing*22,y:GROUND-30-Math.random()*50,
+        vx:dummy.facing*(6+Math.random()*2),dmg:5,hit:false});
+    }
+  }else{
+    if(dummy.dfireCd>0)dummy.dfireCd--;
+    if(dummy.dfireCd<=0&&dist>300){
+      dummy.dfireCd=560+Math.floor(Math.random()*160);
+      dfireT=110;
+      floaty(dummy.x+10,dummy.y-dummy.h-30,"* ФАЕРБОЛЫ!","#ff8800");
+    }
+  }
+}
+
+function playerMoving(){
+  return keysDown["KeyA"]||keysDown["KeyD"]||keysDown["KeyQ"]||p.vy!==0||!!p.dash;
+}
+
+function updateStuff(){
+  if(rainT>0){
+    rainT--;
+    if(rainT%18===0){
+      rains.push({x:Math.max(40,Math.min(W-40,dummy.x+(Math.random()-0.5)*700)),
+        y:-40,vy:9,warn:26,dmg:rainDmg,hit:false});
+    }
+  }
+  if(starT>0){
+    starT--;
+    if(starT%12===0&&stars.length<24){
+      stars.push({x:60+Math.random()*(W-120),y:-30,vy:2.2,
+        vx:0,sway:Math.random()*6,dmg:starDmg,hit:false,split:false,big:true});
+    }
+  }
+  // Поток фаерболов игрока: много и долго
+  if(fireT>0){
+    fireT--;
+    if(fireT%7===0){
+      fires.push({x:p.facing===1?p.x+40:p.x-4,y:p.y-40-Math.random()*40,
+        vx:p.facing*(9+Math.random()*3),dmg:fireDmg,hit:false});
+    }
+  }
+
+  for(let i=bullets.length-1;i>=0;i--){
+    const b=bullets[i];b.x+=b.vx;
+    if(b.x<-30||b.x>W+30){bullets.splice(i,1);continue;}
+    if(b.x>dummy.x-6&&b.x<dummy.x+dummy.w+6&&b.y>dummy.y-dummy.h&&b.y<dummy.y+10){
+      hitDummy(b.dmg,Math.sign(b.vx)*15);bullets.splice(i,1);
+    }
+  }
+  for(let i=ebullets.length-1;i>=0;i--){
+    const b=ebullets[i];b.x+=b.vx;
+    if(b.x<-30||b.x>W+30){ebullets.splice(i,1);continue;}
+    if(b.x>p.x-6&&b.x<p.x+46&&b.y>p.y-60&&b.y<p.y+10){
+      hurtPlayer(b.dmg,Math.sign(b.vx)*20);ebullets.splice(i,1);
+    }
+  }
+  for(let i=pbones.length-1;i>=0;i--){
+    const b=pbones[i];b.x+=b.vx;
+    if(b.x<-60||b.x>W+60){pbones.splice(i,1);continue;}
+    if(!b.hit&&b.x+8>dummy.x&&b.x-8<dummy.x+dummy.w&&dummy.y>GROUND-b.h){
+      hitDummy(b.dmg,Math.sign(b.vx)*20);b.hit=true;
+    }
+  }
+  // Кости манекена: синие — бьют двигающегося, оранжевые — стоящего
+  for(let i=ebones.length-1;i>=0;i--){
+    const b=ebones[i];b.x+=b.vx;
+    if(b.x<-60||b.x>W+60){ebones.splice(i,1);continue;}
+    if(b.x+8>p.x&&b.x-8<p.x+40&&p.y>GROUND-b.h){
+      const mv=playerMoving();
+      if((b.color==="blue"&&mv)||(b.color==="orange"&&!mv)){
+        hurtPlayer(b.dmg,Math.sign(b.vx)*15);
+        ebones.splice(i,1);
+      }
+    }
+  }
+  for(let i=rains.length-1;i>=0;i--){
+    const r=rains[i];
+    if(r.warn>0){r.warn--;continue;}
+    r.y+=r.vy;
+    if(r.y>=GROUND){rains.splice(i,1);continue;}
+    if(!r.hit&&r.x+10>dummy.x&&r.x-10<dummy.x+dummy.w&&r.y>dummy.y-dummy.h-24){
+      hitDummy(r.dmg,0);r.hit=true;
+    }
+  }
+  for(let i=stars.length-1;i>=0;i--){
+    const s=stars[i];
+    s.y+=s.vy;
+    s.x+=s.vx;
+    if(s.big&&!s.split&&s.y>GROUND/2){
+      s.split=true;
+      const n=5;
+      for(let k=0;k<n;k++){
+        const ang=(Math.PI/2)*(k/(n-1))+0.15;
+        const side=Math.random()<0.5?-1:1;
+        const vx=side*Math.cos(ang)*(1.5+Math.random()*2);
+        const vy=2+Math.random()*2;
+        const nx=Math.max(40,Math.min(W-40,s.x));
+        stars.push({x:nx,y:s.y,vx:vx,vy:vy,sway:0,dmg:Math.round(s.dmg*0.6),
+          hit:false,big:false,split:true});
+      }
+      stars.splice(i,1);
+      continue;
+    }
+    if(s.y>=GROUND||s.x<-30||s.x>W+30){stars.splice(i,1);continue;}
+    const tw=s.big?10:13;
+    const th=s.big?dummy.h:80;
+    if(!s.hit&&s.x+tw>dummy.x&&s.x-tw<dummy.x+dummy.w&&s.y>dummy.y-th){
+      hitDummy(s.dmg,0);s.hit=true;
+    }
+  }
+  // Фаерболы: летят прямо, пока не улетят или не попадут
+  for(let i=fires.length-1;i>=0;i--){
+    const f=fires[i];f.x+=f.vx;
+    if(f.x<-30||f.x>W+30){fires.splice(i,1);continue;}
+    if(!f.hit&&f.x>dummy.x-6&&f.x<dummy.x+dummy.w+6&&f.y>dummy.y-dummy.h-14&&f.y<dummy.y+10){
+      hitDummy(f.dmg,Math.sign(f.vx)*10);f.hit=true;fires.splice(i,1);
+    }
+  }
+  for(let i=efires.length-1;i>=0;i--){
+    const f=efires[i];f.x+=f.vx;
+    if(f.x<-30||f.x>W+30){efires.splice(i,1);continue;}
+    if(!f.hit&&f.x>p.x-6&&f.x<p.x+46&&f.y>p.y-64&&f.y<p.y+10){
+      hurtPlayer(f.dmg,Math.sign(f.vx)*10);f.hit=true;efires.splice(i,1);
+    }
+  }
+  // Кости из-под земли: пропадают сразу после времени действия
+  function updateSpikes(arr,target,isPlayerTarget){
+    for(let i=arr.length-1;i>=0;i--){
+      const s=arr[i];
+      if(s.warn>0){s.warn--;continue;}
+      if(s.up<s.maxH){
+        s.up+=s.maxH/6;
+        const inZone=isPlayerTarget
+          ?Math.abs(s.x-(target.x+20))<40
+          :Math.abs(s.x-(target.x+target.w/2))<target.w/2+14;
+        if(!s.hit&&s.up>12&&inZone){
+          if(isPlayerTarget){hurtPlayer(s.dmg,0);s.hit=true;}
+          else{hitDummy(s.dmg,0);s.hit=true;}
         }
+      }else if(s.hold>0){
+        s.hold--;
+      }else{
+        arr.splice(i,1); // перестали действовать — мгновенно пропадают
+      }
+    }
+  }
+  updateSpikes(spikes,dummy,false);
+  updateSpikes(espikes,p,true);
+  for(let i=blasters.length-1;i>=0;i--){
+    const g=blasters[i];
+    if(g.t>0){g.t--;continue;}
+    g.beam++;
+    if(g.beam<=25&&!g.hit){
+      const bx0=g.dir===1?g.x+40:0;
+      const bx1=g.dir===1?W:g.x-40;
+      if(bx1>dummy.x&&bx0<dummy.x+dummy.w&&g.y-25<dummy.y&&g.y+25>dummy.y-dummy.h){
+        hitDummy(g.dmg,g.dir*40);g.hit=true;
+      }
+    }
+    if(g.beam>25)blasters.splice(i,1);
+  }
+  for(let i=floaties.length-1;i>=0;i--){
+    const f=floaties[i];f.y-=1;f.t--;
+    if(f.t<=0)floaties.splice(i,1);
+  }
+  if(msgT>0)msgT--;
+}
 
-        let p1 = makeFighter(120, 1, "#ff3333", "♥", { left: "KeyA", right: "KeyD", jump: "KeyW", attack: "KeyF" });
-        let p2 = makeFighter(480, -1, "#33aaff", "♠", { left: "ArrowLeft", right: "ArrowRight", jump: "ArrowUp", attack: "Slash" });
+// Стикмен с анимацией ходьбы и атаки
+// attackT: 0..1 — фаза замаха сверху вниз (1 — рука вверху, 0 — удар вниз)
+function drawStick(cx,baseY,facing,color,alpha,walk,attack){
+  const hipY=baseY-30,neckY=baseY-52;
+  const swing=Math.sin(walk)*9; // амплитуда ног
+  let armFrontAngle=0.5*facing; // обычное положение передней руки
+  let armUp=false;
+  if(attack!==undefined){
+    // Замах: рука поднимается над головой и опускается вниз (сверху вниз)
+    armFrontAngle=attack*Math.PI*0.9; // от ~162° (вверх) до 0° (вниз)
+  }
+  ctx.save();
+  ctx.globalAlpha=alpha===undefined?1:alpha;
+  ctx.strokeStyle=color;
+  ctx.lineWidth=5;
+  ctx.lineCap="round";
+  // ноги (шагают)
+  ctx.beginPath();
+  ctx.moveTo(cx,hipY);ctx.lineTo(cx-9+swing,baseY);
+  ctx.moveTo(cx,hipY);ctx.lineTo(cx+9-swing,baseY);
+  // позвоночник
+  ctx.moveTo(cx,hipY);ctx.lineTo(cx,neckY);
+  // задняя рука (качается в противофазе ногам)
+  const bx=cx-13*facing+(-swing*0.6)*facing;
+  ctx.moveTo(cx,neckY);ctx.lineTo(bx,neckY+16);
+  ctx.stroke();
+  // передняя рука — направление зависит от фазы атаки
+  ctx.beginPath();
+  if(attack!==undefined){
+    const ex=cx+Math.sin(armFrontAngle)*20*facing;
+    const ey=neckY-Math.cos(armFrontAngle)*20;
+    ctx.moveTo(cx,neckY);ctx.lineTo(ex,ey);
+  }else{
+    ctx.moveTo(cx,neckY);ctx.lineTo(cx+13*facing+swing*0.4*facing,neckY+16);
+  }
+  ctx.stroke();
+  // голова
+  ctx.beginPath();
+  ctx.arc(cx,neckY-13,12,0,Math.PI*2);
+  ctx.fillStyle=color;
+  ctx.fill();
+  ctx.restore();
+}
 
-        let keysDown = {};
-        let gameState = "fight"; // fight | over
-        let winner = null;
+function draw(){
+  ctx.fillStyle="#000";ctx.fillRect(0,0,W,H);
+  ctx.fillStyle="#222";ctx.fillRect(0,GROUND,W,H-GROUND);
 
-        document.addEventListener("keydown", e => {
-            keysDown[e.code] = true;
-            if (e.code === "Slash") keysDown["Slash"] = true;
-            if (e.code.startsWith("Arrow")) e.preventDefault();
-        });
-        document.addEventListener("keyup", e => { keysDown[e.code] = false; });
+  ctx.fillStyle="#555";ctx.fillRect(30,20,220,18);
+  ctx.fillStyle="#ff5555";ctx.fillRect(30,20,220*(Math.max(0,p.hp)/100),18);
+  ctx.strokeStyle="#fff";ctx.strokeRect(30,20,220,18);
+  ctx.fillStyle="#fff";ctx.font="14px Courier New";
+  ctx.fillText("♥ ВЫ: "+Math.max(0,p.hp),38,34);
 
-        function gravity(f) {
-            f.vy += 0.5;
-            f.y += f.vy;
-            if (f.y >= GROUND) { f.y = GROUND; f.vy = 0; }
-        }
+  ctx.fillStyle="#555";ctx.fillRect(W/2-150,20,300,16);
+  ctx.fillStyle="#66ff66";ctx.fillRect(W/2-150,20,300*(Math.max(0,dummy.hp)/dummy.maxHp),16);
+  ctx.strokeStyle="#fff";ctx.strokeRect(W/2-150,20,300,16);
+  ctx.fillStyle="#fff";ctx.font="12px Courier New";
+  ctx.fillText("МАНЕКЕН",W/2-34,32);
 
-        function update(f, other) {
-            if (gameState !== "fight") return;
-            const sp = 4;
-            if (keysDown[f.keys.left])  { f.x -= sp; f.facing = -1; }
-            if (keysDown[f.keys.right]) { f.x += sp; f.facing = 1; }
-            if (keysDown[f.keys.jump] && f.y === GROUND) f.vy = -12;
-            gravity(f);
+  ctx.fillStyle="#aaa";ctx.font="14px Courier New";
+  ctx.fillText("Урон: "+totalDmg+"  Попаданий: "+hits+"  KO: "+kos+"  Получено урона: "+taken,30,58);
 
-            f.x = Math.max(10, Math.min(W - f.w - 10, f.x));
+  // Игрок-стикмен: анимация ходьбы + замах ножа сверху вниз
+  const flick=p.inv>0&&p.inv%4<2;
+  if(!flick||p.dash){
+    if(p.dash){
+      drawStick(p.x-p.dash.dir*28,p.y,p.facing,"#ff3333",0.3,p.walk,undefined);
+      drawStick(p.x-p.dash.dir*56,p.y,p.facing,"#ff3333",0.15,p.walk,undefined);
+    }
+    const atk=p.attackAnim?p.attackAnim.t/p.attackAnim.dur:undefined;
+    drawStick(p.x+20,p.y,p.facing,"#ff3333",1,p.walk,atk);
+  }
+  if(p.charge){
+    const c=Math.min(p.charge.t/60,1);
+    ctx.fillStyle="#333";ctx.fillRect(p.x-10,p.y-85,60,8);
+    ctx.fillStyle="#ffcc00";ctx.fillRect(p.x-10,p.y-85,60*c,8);
+  }
+  // Дуга удара сверху вниз
+  if(p.slash&&p.slash.t>6){
+    const prog=1-(p.slash.t-6)/8; // 0..1 — движение дуги вниз
+    const cx=p.facing===1?p.x+20:p.x+20;
+    const topY=p.y-90,botY=p.y-30;
+    const ay=topY+(botY-topY)*prog;
+    const sx=p.facing===1?p.x+40:p.x-p.slash.reach;
+    ctx.strokeStyle="rgba(255,255,0,"+(0.9-prog*0.5)+")";
+    ctx.lineWidth=8;
+    ctx.beginPath();
+    ctx.arc(cx,ay,p.slash.reach*0.6,p.facing===1?-0.9:Math.PI-(-0.9),p.facing===1?0.4:Math.PI-0.4);
+    ctx.stroke();
+    ctx.fillStyle="rgba(255,255,0,0.5)";
+    ctx.fillRect(sx,ay-4,p.slash.reach,8);
+  }
 
-            if (f.cooldown > 0) f.cooldown--;
-            if (f.attackTimer > 0) f.attackTimer--;
+  // Манекен-стикмен: анимация ходьбы + замах
+  if(!(dummy.flash>0&&dummy.flash%4<2)){
+    let atk;
+    if(dummy.windup>0){
+      // сначала рука уходит вверх (первые 25 кадров), потом бьёт вниз
+      const w=dummy.windup;
+      atk=w>20?1-(w-20)/25:Math.max(0,w/20);
+    }
+    drawStick(dummy.x+22,dummy.y,dummy.facing,"#d2b48c",1,dummy.walk,atk);
+    ctx.strokeStyle="#000";ctx.lineWidth=2;
+    const hy=dummy.y-65;
+    ctx.beginPath();
+    ctx.moveTo(dummy.x+17,hy-4);ctx.lineTo(dummy.x+21,hy);
+    ctx.moveTo(dummy.x+21,hy-4);ctx.lineTo(dummy.x+17,hy);
+    ctx.moveTo(dummy.x+25,hy-4);ctx.lineTo(dummy.x+29,hy);
+    ctx.moveTo(dummy.x+29,hy-4);ctx.lineTo(dummy.x+25,hy);
+    ctx.stroke();
+    if(dummy.windup>0){
+      ctx.fillStyle="#ff8800";ctx.font="26px Courier New";
+      ctx.fillText("!",dummy.x+16,dummy.y-90);
+    }
+  }
 
-            // Атака
-            if (keysDown[f.keys.attack] && f.cooldown === 0 && f.attackTimer === 0) {
-                f.attackTimer = 15;
-                f.cooldown = 45;
-                f.hitDone = false;
-            }
+  for(const b of bullets){
+    ctx.fillStyle=b.big?"#ffcc00":"#ff6666";
+    ctx.font=(b.big?"34px":"22px")+" Courier New";
+    ctx.fillText(b.big?"★":"♥",b.x-10,b.y+8);
+  }
+  for(const b of ebullets){
+    ctx.fillStyle="#ffffff";ctx.font="18px Courier New";
+    ctx.fillText("♦",b.x-8,b.y+6);
+  }
+  for(const b of pbones){
+    ctx.fillStyle=b.color;
+    ctx.fillRect(b.x-8,GROUND-b.h,16,b.h);
+    ctx.fillRect(b.x-14,GROUND-b.h,28,8);
+  }
+  for(const b of ebones){
+    ctx.fillStyle=b.color==="blue"?"#4499ff":"#ff8800";
+    ctx.fillRect(b.x-8,GROUND-b.h,16,b.h);
+    ctx.fillRect(b.x-14,GROUND-b.h,28,8);
+  }
+  for(const r of rains){
+    if(r.warn>0){
+      ctx.fillStyle="#ff4444";ctx.font="24px Courier New";
+      ctx.fillText("!",r.x-5,50);
+      ctx.fillStyle="rgba(255,68,68,0.2)";ctx.fillRect(r.x-8,55,16,GROUND-55);
+    }else{
+      ctx.fillStyle="#e8e8e8";
+      ctx.fillRect(r.x-6,r.y,12,24);ctx.fillRect(r.x-11,r.y,22,7);
+    }
+  }
+  for(const s of stars){
+    ctx.fillStyle=s.big?"#ffee88":"#fff3b0";
+    ctx.font=(s.big?"26px":"20px")+" Courier New";
+    ctx.fillText("★",s.x-(s.big?10:10),s.y);
+  }
+  function drawSpike(s){
+    if(s.warn>0){
+      ctx.fillStyle="#ff4444";ctx.font="30px Courier New";
+      ctx.fillText("!",s.x-6,GROUND-14);
+      ctx.fillStyle="rgba(255,68,68,0.2)";
+      ctx.fillRect(s.x-9,GROUND-60,18,60);
+      return;
+    }
+    if(s.up>0){
+      ctx.fillStyle="#e8e8e8";
+      ctx.fillRect(s.x-8,GROUND-s.up,16,s.up);
+      ctx.fillRect(s.x-14,GROUND-s.up,28,8);
+    }
+  }
+  for(const s of spikes)drawSpike(s);
+  for(const s of espikes)drawSpike(s);
+  // Фаерболы летящие
+  function drawFire(f){
+    ctx.fillStyle=f.r===undefined?"#ff8800":"#ff8800";
+    ctx.beginPath();ctx.arc(f.x,f.y,11,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle="#ffcc44";
+    ctx.beginPath();ctx.arc(f.x-Math.sign(f.vx)*4,f.y-2,6,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle="rgba(255,120,0,0.3)";
+    ctx.beginPath();ctx.arc(f.x-Math.sign(f.vx)*12,f.y,9,0,Math.PI*2);ctx.fill();
+  }
+  for(const f of fires)drawFire(f);
+  for(const f of efires)drawFire(f);
+  for(const g of blasters){
+    if(g.beam>0){
+      const bx0=g.dir===1?g.x+40:0;
+      const bw=g.dir===1?W-g.x-40:g.x-40;
+      ctx.fillStyle="rgba(255,255,255,0.4)";ctx.fillRect(bx0,g.y-35,bw,70);
+      ctx.fillStyle="#ffffff";ctx.fillRect(bx0,g.y-25,bw,50);
+    }
+    ctx.fillStyle="#fff";ctx.fillRect(g.x-25,g.y-25,50,50);
+    ctx.fillStyle="#000";ctx.fillRect(g.x-15,g.y-14,10,10);ctx.fillRect(g.x+5,g.y-14,10,10);
+    if(g.beam>0){
+      ctx.fillStyle="#000";
+      ctx.beginPath();ctx.moveTo(g.x-16,g.y+4);ctx.lineTo(g.x+16,g.y+4);ctx.lineTo(g.x,g.y+24);ctx.closePath();ctx.fill();
+    }else{
+      ctx.fillStyle="#000";ctx.fillRect(g.x-14,g.y+10,28,6);
+    }
+  }
+  for(const f of floaties){
+    ctx.fillStyle=f.color;ctx.font="18px Courier New";
+    ctx.fillText(f.text,f.x,f.y);
+  }
 
-            // Попадание
-            if (f.attackTimer > 8 && !f.hitDone) {
-                const reach = 55;
-                const fx = f.facing === 1 ? f.x + f.w : f.x - reach;
-                const ox = other.x;
-                if (fx < ox + other.w && fx + reach > ox &&
-                    Math.abs((f.y + f.h) - (other.y + other.h)) < 70) {
-                    other.hp -= 10;
-                    other.x += f.facing * 25;
-                    f.hitDone = true;
-                    if (other.hp <= 0) {
-                        other.hp = 0;
-                        gameState = "over";
-                        winner = f;
-                    }
-                }
-            }
-        }
+  ctx.font="20px Courier New";
+  if(gameState==="fight"&&msgT>0){
+    ctx.fillStyle="#fff";ctx.fillText(msg,30,86);
+  }else if(gameState==="over"){
+    ctx.fillStyle="#ff3333";ctx.font="34px Courier New";
+    ctx.fillText("* GAME OVER",W/2-110,250);
+    ctx.fillStyle="#fff";ctx.font="20px Courier New";
+    ctx.fillText(msg,W/2-330,290);
+  }
+}
 
-        function drawFighter(f) {
-            // Тело
-            ctx.fillStyle = f.color;
-            ctx.fillRect(f.x, f.y - f.h, f.w, f.h);
-            // Символ на теле
-            ctx.fillStyle = "#fff";
-            ctx.font = "24px Courier New";
-            ctx.fillText(f.symbol, f.x + 12, f.y - f.h + 34);
-            // Атака — полоса удара
-            if (f.attackTimer > 8) {
-                ctx.fillStyle = "#ffff00";
-                const sx = f.facing === 1 ? f.x + f.w : f.x - 55;
-                ctx.fillRect(sx, f.y - f.h, 55, 8);
-            }
-        }
-
-        function drawHPBar(f, label, x, fromRight) {
-            ctx.fillStyle = "#555";
-            ctx.fillRect(x, 20, 200, 20);
-            ctx.fillStyle = f.color;
-            const w = 200 * (f.hp / 100);
-            if (fromRight) ctx.fillRect(x + 200 - w, 20, w, 20);
-            else ctx.fillRect(x, 20, w, 20);
-            ctx.strokeStyle = "#fff";
-            ctx.strokeRect(x, 20, 200, 20);
-            ctx.fillStyle = "#fff";
-            ctx.font = "14px Courier New";
-            ctx.fillText(label + " " + Math.max(0, f.hp) + " HP", x + 10, 35);
-        }
-
-        function draw() {
-            ctx.clearRect(0, 0, W, H);
-            // Пол
-            ctx.fillStyle = "#222";
-            ctx.fillRect(0, GROUND, W, H - GROUND);
-
-            drawHPBar(p1, "Игрок 1", 30, false);
-            drawHPBar(p2, "Игрок 2", W - 230, true);
-
-            drawFighter(p1);
-            drawFighter(p2);
-
-            // Текст в стиле Undertale
-            ctx.fillStyle = "#fff";
-            ctx.font = "18px Courier New";
-            if (gameState === "fight") {
-                ctx.fillText("* Начался бой!", 20, 80);
-            } else {
-                ctx.font = "32px Courier New";
-                ctx.fillStyle = "#ff3333";
-                ctx.fillText("* GAME OVER", W / 2 - 90, 160);
-                ctx.font = "18px Courier New";
-                ctx.fillStyle = "#fff";
-                ctx.fillText("* Победил " + (winner === p1 ? "Игрок 1" : "Игрок 2") + "! Нажми R для новой битвы.", 130, 200);
-            }
-        }
-
-        function loop() {
-            update(p1, p2);
-            update(p2, p1);
-            // Рестарт
-            if (gameState === "over" && keysDown["KeyR"]) {
-                p1 = makeFighter(120, 1, "#ff3333", "♥", { left: "KeyA", right: "KeyD", jump: "KeyW", attack: "KeyF" });
-                p2 = makeFighter(480, -1, "#33aaff", "♠", { left: "ArrowLeft", right: "ArrowRight", jump: "ArrowUp", attack: "Slash" });
-                gameState = "fight";
-                winner = null;
-            }
-            draw();
-            requestAnimationFrame(loop);
-        }
-        loop();
-    </script>
+function loop(){
+  updatePlayer();
+  updateDummy();
+  updateStuff();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
 </body>
 </html>
+
