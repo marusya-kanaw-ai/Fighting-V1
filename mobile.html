@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Fighting V1 — Телефон</title>
+<style>
+html,body{margin:0;padding:0;background:#000;height:100%;overflow:hidden;}
+#wrap{display:flex;flex-direction:column;height:100%;}
+#top{flex:1;min-height:0;}
+iframe{width:100%;height:100%;border:0;background:#000;}
+#pad{background:#111;padding:6px 8px 10px;user-select:none;-webkit-user-select:none;touch-action:none;}
+#pad .row{display:flex;justify-content:space-between;margin:4px 0;}
+.btn{background:#333;color:#fff;border:2px solid #888;border-radius:12px;
+font-family:"Courier New",monospace;font-size:16px;text-align:center;
+padding:14px 0;width:15%;touch-action:none;}
+.btn:active{background:#ffee00;color:#000;}
+.big{width:26%;background:#7a2222;border-color:#ff5555;font-size:18px;font-weight:bold;}
+.super{background:#444f7a;border-color:#8899ff;}
+</style></head>
+<body>
+<div id="wrap">
+<div id="top"><iframe id="g" src="game.html"></iframe></div>
+<div id="pad">
+<div class="row">
+<button class="btn" data-code="KeyR">R ✕</button>
+<button class="btn" data-code="KeyW">▲</button>
+<button class="btn" data-code="KeyS">▼</button>
+<button class="btn" data-code="KeyP" style="width:30%">СУПЕР P</button>
+</div>
+<div class="row">
+<button class="btn big" data-code="KeyA">◄ A</button>
+<button class="btn" data-code="KeyG">G</button>
+<button class="btn" data-code="KeyH">H</button>
+<button class="btn" data-code="KeyJ">J</button>
+<button class="btn" data-code="KeyK">K</button>
+<button class="btn" data-code="KeyU">U</button>
+<button class="btn" data-code="KeyO">O</button>
+<button class="btn" data-code="KeyL">L</button>
+</div>
+<div class="row">
+<button class="btn big" data-code="KeyD">D ►</button>
+<button class="btn" data-code="KeyQ">Q рывок</button>
+<button class="btn" data-code="KeyEnter">OK</button>
+<button class="btn" data-code="KeyF" style="width:30%">F АТАКА</button>
+</div>
+</div>
+</div>
+<script>
+const fr=document.getElementById("g");
+const KEYMAP={KeyEnter:"Enter"};
+function send(code,down){
+try{
+const d=fr.contentDocument;
+const key=KEYMAP[code]||code.replace("Key","");
+d.dispatchEvent(new KeyboardEvent(down?"keydown":"keyup",{code:code,key:key,cancelable:true}));
+}catch(err){}
+}
+document.querySelectorAll(".btn").forEach(b=>{
+const code=b.dataset.code;
+b.addEventListener("touchstart",e=>{e.preventDefault();send(code,true);},{passive:false});
+b.addEventListener("touchend",e=>{e.preventDefault();send(code,false);},{passive:false});
+b.addEventListener("touchcancel",()=>send(code,false));
+});
+</script>
+</body></html>
